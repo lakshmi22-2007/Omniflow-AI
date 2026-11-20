@@ -1,6 +1,6 @@
 {
   "name": "OmniFlow AI",
   "description": "Multi-tenant AI-powered SaaS platform for grocery retail and medical clinic operations with PostgreSQL persistence, RBAC, and human-in-the-loop intelligence.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

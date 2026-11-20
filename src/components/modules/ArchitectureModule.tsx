@@ -20,10 +20,15 @@ const SCHEMA_DOMAINS = [
   {
     name: 'Grocery & Supermarket Domain',
     tables: [
-      'product_categories (default GST rates)',
-      'products (SKU, barcode, HSN code, cost vs selling vs MRP)',
-      'inventory_batches (batch_no, expiry_date, qty_on_hand)',
-      'suppliers (GSTIN, payment terms)',
+      'product_categories (parent_id hierarchy, HSN prefix, GST slabs)',
+      'products (SKU, barcode, brand, HSN, cost/sell/MRP, track_expiry)',
+      'product_variants (pack/case/sack variants + conversion_factor_to_base)',
+      'unit_conversions (global & SKU-specific from_unit -> to_unit multipliers)',
+      'inventory_batches (branch stock, batch_no, mfg/expiry_date, qty_on_hand)',
+      'inventory_movements (immutable stock-in/out/damage adjustment ledger)',
+      'suppliers (contact info, GSTIN, lead_time_days, payment_terms_days)',
+      'purchase_orders (supplier_id FK, expected_delivery_date, payment_due_date, GST totals)',
+      'purchase_order_items (ordered_qty vs received_qty, unit_cost, batch & expiry)',
       'grocery_customers (loyalty_points, segment)',
       'sales_orders (POS / Online / Scan&Go, GST + COGS split)',
       'expenses (category, branch_id, date ledger)',
@@ -50,15 +55,28 @@ const API_ENDPOINTS = [
   { method: 'GET/POST', path: '/api/branches', desc: 'Tenant-isolated multi-branch directory with plan quota guard' },
   { method: 'GET/PATCH', path: '/api/members/:id/role', desc: 'RBAC role management across 10 platform roles' },
   { method: 'POST/DELETE', path: '/api/invitations', desc: 'Issue or revoke tenant-scoped staff invitation codes' },
+  { method: 'GET/POST/PATCH', path: '/api/grocery/categories', desc: 'Hierarchical grocery categories with HSN prefixes and GST slabs' },
+  { method: 'GET/POST/PATCH', path: '/api/grocery/products', desc: 'Product catalog with variants, batch stock aggregation & expiry alerts' },
+  { method: 'GET/POST', path: '/api/grocery/unit-conversions', desc: 'Tenant-wide and SKU-specific unit conversion rules & presets' },
+  { method: 'GET/POST', path: '/api/grocery/pos/lookup & /checkout', desc: 'Camera/scanner barcode lookup across products & variants + atomic FEFO GST POS checkout' },
+  { method: 'GET/POST', path: '/api/grocery/expiry/dashboard & /clearance-suggestion', desc: '30-day batch expiry dashboard + Gemini AI clearance discount suggestion & manager price approval' },
+  { method: 'GET/POST', path: '/api/grocery/inventory/adjust & /movements', desc: 'Atomic shrinkage, damage, and stock corrections with mandatory audit reasons & cost summary' },
+  { method: 'GET/POST/PATCH', path: '/api/grocery/suppliers', desc: 'Vendor directory with contact details, lead times, payment terms & PO metrics' },
+  { method: 'GET/POST/PATCH', path: '/api/grocery/purchase-orders', desc: 'Supplier-linked purchase orders with atomic receiving into inventory batches' },
+  { method: 'GET/PUT/POST', path: '/api/grocery/loyalty/overview & /settings', desc: 'Reward point accrual rates, tier multipliers, top loyalty leaders & audited point adjustments' },
+  { method: 'GET/POST/PATCH', path: '/api/grocery/experiments', desc: 'Marketing Experiment Engine for A/B & A/B/C promo testing, Z-test significance, daily trends & winner promotion' },
+  { method: 'GET/POST/PATCH', path: '/api/clinic/queue & /stream', desc: 'Real-time Clinic Queue & Token Management with SSE live broadcasts, dynamic wait times & next-in-line dispatch' },
+  { method: 'GET', path: '/api/grocery/reports/inventory & /sales', desc: 'Formatted Product Inventory and Sales/Profitability report data for CSV & PDF export' },
   { method: 'GET/PATCH', path: '/api/subscription', desc: 'Inspect and switch Starter / Growth / Enterprise plan tiers' },
   { method: 'GET', path: '/api/audit-logs', desc: 'Immutable tenant audit trail query' },
   { method: 'POST/PATCH', path: '/api/ai/generate & /decision', desc: 'Server-side Gemini analysis with mandatory human approval gate' },
+  { method: 'POST', path: '/api/ai/chat', desc: 'Multi-turn Gemini operational assistant with role personas & live tenant context' },
 ];
 
 const ROADMAP = [
   { phase: 'Phase 1', title: 'Architecture, PostgreSQL Schema, Firebase Auth & SaaS Control Plane', status: 'Completed' },
-  { phase: 'Phase 2', title: 'Extended Platform Admin: Support Tickets, Invoices & Data Backups', status: 'Ready Next' },
-  { phase: 'Phase 3', title: 'Complete Grocery POS, Barcode Scanner, PO Receiving & GST Billing', status: 'Schema Ready' },
+  { phase: 'Phase 2', title: 'Grocery Product Catalog, Categories, Variants, Unit Conversion & Stock Ledger', status: 'Live' },
+  { phase: 'Phase 3', title: 'Complete Grocery POS, Barcode Scanner, PO Receiving & GST Billing', status: 'Next Up' },
   { phase: 'Phase 4', title: 'Grocery Customer Storefront, Cart, Scan & Go, Loyalty & Delivery', status: 'Schema Ready' },
   { phase: 'Phase 5', title: 'Clinic Doctor Schedules, Walk-in Queue Tokens, Vitals & EMR', status: 'Schema Ready' },
   { phase: 'Phase 6', title: 'Doctor-Signed Prescriptions, Pharmacy Dispensing, Lab & Patient Portal', status: 'Schema Ready' },
@@ -92,7 +110,7 @@ export const ArchitectureModule: React.FC = () => {
             {t('navArchitecture')}
           </h1>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Phase 1 deliverables: 22-table PostgreSQL schema, API specification, Indian compliance controls, and implementation milestones.
+            27-table normalized PostgreSQL schema, tenant-isolated REST API contract, Indian compliance controls, and implementation milestones.
           </p>
         </div>
         <button

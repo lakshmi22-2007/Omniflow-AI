@@ -9,7 +9,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { AlertCircle, ArrowUpRight, CheckCircle2, Clock } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ArrowUpRight, CheckCircle2, Clock } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { apiRequest } from '../../lib/api';
@@ -32,6 +32,7 @@ interface OverviewResponse {
     grocery: {
       productCount: number;
       batchCount: number;
+      lowStockCount?: number;
       expiringSoonCount: number;
       orderCount: number;
       customerCount: number;
@@ -159,6 +160,15 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({ onNavigate }) =>
         </div>
 
         <div className="flex items-center gap-2.5">
+          {!isClinic && (
+            <button
+              type="button"
+              onClick={() => onNavigate('catalog')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span>{t('navProductCatalog')}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onNavigate('ai-governance')}
@@ -290,9 +300,30 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({ onNavigate }) =>
             <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
               {isClinic
                 ? `${summary.clinic.activeQueueCount} active · ${summary.clinic.pendingLabsCount} labs`
-                : `${summary.grocery.productCount} SKUs · ${summary.grocery.expiringSoonCount} expiry risk`}
+                : `${summary.grocery.productCount} SKUs · ${summary.grocery.lowStockCount ?? 0} low stock · ${summary.grocery.expiringSoonCount} expiry risk`}
             </span>
           </div>
+
+          {!isClinic && (summary.grocery.lowStockCount ?? 0) > 0 && (
+            <div className="mb-4 rounded-lg border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/40 px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
+                <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>
+                  <span className="font-mono font-semibold tabular-nums">
+                    {summary.grocery.lowStockCount}
+                  </span>{' '}
+                  item{summary.grocery.lowStockCount === 1 ? '' : 's'} below stock threshold
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('catalog')}
+                className="text-xs font-semibold text-amber-800 dark:text-amber-300 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Review &amp; Restock
+              </button>
+            </div>
+          )}
 
           {isClinic ? (
             activeQueue.length === 0 ? (

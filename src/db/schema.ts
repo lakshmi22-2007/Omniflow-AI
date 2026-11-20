@@ -230,9 +230,13 @@ export const productCategories = pgTable(
     tenantId: uuid('tenant_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
+    parentId: uuid('parent_id'),
     name: text('name').notNull(),
     slug: text('slug').notNull(),
+    description: text('description'),
+    hsnPrefix: text('hsn_prefix'),
     defaultGstRate: numeric('default_gst_rate', { precision: 5, scale: 2 }).notNull().default('5.00'),
+    isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -252,20 +256,73 @@ export const products = pgTable(
     sku: text('sku').notNull(),
     barcode: text('barcode'),
     name: text('name').notNull(),
+    brand: text('brand'),
+    description: text('description'),
     hsnCode: text('hsn_code'),
-    baseUnit: text('base_unit').notNull().default('pcs'), // 'kg' | 'g' | 'ltr' | 'pcs' | 'pack'
+    baseUnit: text('base_unit').notNull().default('pcs'), // 'kg' | 'g' | 'ltr' | 'ml' | 'pcs' | 'pack'
     gstRate: numeric('gst_rate', { precision: 5, scale: 2 }).notNull().default('5.00'),
     costPrice: numeric('cost_price', { precision: 12, scale: 2 }).notNull(),
     sellingPrice: numeric('selling_price', { precision: 12, scale: 2 }).notNull(),
     mrp: numeric('mrp', { precision: 12, scale: 2 }).notNull(),
     reorderLevel: integer('reorder_level').notNull().default(15),
+    trackExpiry: boolean('track_expiry').notNull().default(true),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     index('idx_products_tenant').on(table.tenantId),
     uniqueIndex('uq_products_tenant_sku').on(table.tenantId, table.sku),
     index('idx_products_barcode').on(table.tenantId, table.barcode),
+  ]
+);
+
+export const productVariants = pgTable(
+  'product_variants',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+    variantName: text('variant_name').notNull(), // e.g., '500g Pouch', '5kg Sack', 'Case of 12'
+    sku: text('sku').notNull(),
+    barcode: text('barcode'),
+    unitName: text('unit_name').notNull().default('pack'),
+    conversionFactorToBase: numeric('conversion_factor_to_base', { precision: 12, scale: 4 })
+      .notNull()
+      .default('1.0000'),
+    costPrice: numeric('cost_price', { precision: 12, scale: 2 }).notNull(),
+    sellingPrice: numeric('selling_price', { precision: 12, scale: 2 }).notNull(),
+    mrp: numeric('mrp', { precision: 12, scale: 2 }).notNull(),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_product_variants_tenant_product').on(table.tenantId, table.productId),
+    uniqueIndex('uq_product_variants_tenant_sku').on(table.tenantId, table.sku),
+  ]
+);
+
+export const unitConversions = pgTable(
+  'unit_conversions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id').references(() => products.id, { onDelete: 'cascade' }),
+    fromUnit: text('from_unit').notNull(),
+    toUnit: text('to_unit').notNull(),
+    multiplier: numeric('multiplier', { precision: 14, scale: 4 }).notNull(),
+    notes: text('notes'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_unit_conversions_tenant').on(table.tenantId),
+    index('idx_unit_conversions_product').on(table.productId),
   ]
 );
 
@@ -282,16 +339,50 @@ export const inventoryBatches = pgTable(
     productId: uuid('product_id')
       .notNull()
       .references(() => products.id, { onDelete: 'cascade' }),
+    variantId: uuid('variant_id').references(() => productVariants.id, { onDelete: 'set null' }),
     batchNo: text('batch_no').notNull(),
+    manufactureDate: date('manufacture_date'),
     expiryDate: date('expiry_date'),
     qtyOnHand: integer('qty_on_hand').notNull().default(0),
     costPrice: numeric('cost_price', { precision: 12, scale: 2 }).notNull(),
     mrp: numeric('mrp', { precision: 12, scale: 2 }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     index('idx_batches_tenant_branch').on(table.tenantId, table.branchId),
     index('idx_batches_expiry').on(table.tenantId, table.expiryDate),
+  ]
+);
+
+export const inventoryMovements = pgTable(
+  'inventory_movements',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    branchId: uuid('branch_id')
+      .notNull()
+      .references(() => branches.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+    batchId: uuid('batch_id').references(() => inventoryBatches.id, { onDelete: 'set null' }),
+    movementType: text('movement_type').notNull(),
+    // 'opening' | 'purchase_in' | 'sale_out' | 'adjustment_in' | 'adjustment_out' | 'damage_waste'
+    qtyDelta: integer('qty_delta').notNull(),
+    unitUsed: text('unit_used').notNull().default('pcs'),
+    convertedBaseQty: numeric('converted_base_qty', { precision: 12, scale: 4 }).notNull(),
+    unitCost: numeric('unit_cost', { precision: 12, scale: 2 }).notNull().default('0.00'),
+    reason: text('reason'),
+    referenceNo: text('reference_no'),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_inv_movements_tenant_created').on(table.tenantId, table.createdAt),
+    index('idx_inv_movements_product').on(table.tenantId, table.productId),
   ]
 );
 
@@ -307,10 +398,76 @@ export const suppliers = pgTable(
     contactName: text('contact_name'),
     phone: text('phone'),
     email: text('email'),
+    city: text('city'),
+    address: text('address'),
+    leadTimeDays: integer('lead_time_days').notNull().default(3),
     paymentTermsDays: integer('payment_terms_days').notNull().default(15),
+    notes: text('notes'),
+    isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('idx_suppliers_tenant').on(table.tenantId)]
+);
+
+export const purchaseOrders = pgTable(
+  'purchase_orders',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    branchId: uuid('branch_id')
+      .notNull()
+      .references(() => branches.id, { onDelete: 'cascade' }),
+    supplierId: uuid('supplier_id')
+      .notNull()
+      .references(() => suppliers.id, { onDelete: 'restrict' }),
+    poNumber: text('po_number').notNull(),
+    status: text('status').notNull().default('draft'),
+    // 'draft' | 'ordered' | 'partially_received' | 'received' | 'cancelled'
+    orderDate: date('order_date').notNull(),
+    expectedDeliveryDate: date('expected_delivery_date'),
+    paymentDueDate: date('payment_due_date'),
+    receivedAt: timestamp('received_at', { withTimezone: true }),
+    subtotal: numeric('subtotal', { precision: 12, scale: 2 }).notNull().default('0.00'),
+    taxTotal: numeric('tax_total', { precision: 12, scale: 2 }).notNull().default('0.00'),
+    grandTotal: numeric('grand_total', { precision: 12, scale: 2 }).notNull().default('0.00'),
+    notes: text('notes'),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_purchase_orders_tenant_supplier').on(table.tenantId, table.supplierId),
+    index('idx_purchase_orders_tenant_status').on(table.tenantId, table.status),
+    uniqueIndex('uq_purchase_orders_tenant_po_no').on(table.tenantId, table.poNumber),
+  ]
+);
+
+export const purchaseOrderItems = pgTable(
+  'purchase_order_items',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    purchaseOrderId: uuid('purchase_order_id')
+      .notNull()
+      .references(() => purchaseOrders.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'restrict' }),
+    orderedQty: integer('ordered_qty').notNull(),
+    receivedQty: integer('received_qty').notNull().default(0),
+    unitName: text('unit_name').notNull().default('pcs'),
+    unitCost: numeric('unit_cost', { precision: 12, scale: 2 }).notNull(),
+    gstRate: numeric('gst_rate', { precision: 5, scale: 2 }).notNull().default('0.00'),
+    lineTotal: numeric('line_total', { precision: 12, scale: 2 }).notNull(),
+    batchNo: text('batch_no'),
+    expiryDate: date('expiry_date'),
+  },
+  (table) => [index('idx_po_items_po').on(table.purchaseOrderId)]
 );
 
 export const groceryCustomers = pgTable(
@@ -379,6 +536,92 @@ export const expenses = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('idx_expenses_tenant_date').on(table.tenantId, table.expenseDate)]
+);
+
+export const marketingExperiments = pgTable(
+  'marketing_experiments',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    branchId: uuid('branch_id').references(() => branches.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    hypothesis: text('hypothesis').notNull(),
+    status: text('status').notNull().default('draft'), // 'draft' | 'running' | 'paused' | 'completed'
+    channel: text('channel').notNull().default('pos'), // 'pos' | 'online' | 'whatsapp' | 'omni'
+    targetSegment: text('target_segment').notNull().default('all'), // 'all' | 'vip' | 'regular' | 'new' | 'at_risk'
+    primaryMetric: text('primary_metric').notNull().default('conversion_rate'), // 'conversion_rate' | 'revenue_per_exposure' | 'gross_profit_per_exposure' | 'aov'
+    minSampleSize: integer('min_sample_size').notNull().default(200),
+    confidenceLevel: numeric('confidence_level', { precision: 5, scale: 2 }).notNull().default('95.00'),
+    winnerVariantId: uuid('winner_variant_id'),
+    startDate: date('start_date').notNull(),
+    endDate: date('end_date'),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_mkt_experiments_tenant_status').on(table.tenantId, table.status),
+    index('idx_mkt_experiments_tenant_created').on(table.tenantId, table.createdAt),
+  ]
+);
+
+export const marketingExperimentVariants = pgTable(
+  'marketing_experiment_variants',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    experimentId: uuid('experiment_id')
+      .notNull()
+      .references(() => marketingExperiments.id, { onDelete: 'cascade' }),
+    variantKey: text('variant_key').notNull(), // 'A' | 'B' | 'C'
+    name: text('name').notNull(),
+    isControl: boolean('is_control').notNull().default(false),
+    promoCode: text('promo_code'),
+    discountType: text('discount_type').notNull().default('percentage'), // 'percentage' | 'flat_inr' | 'bogo' | 'loyalty_multiplier' | 'none'
+    discountValue: numeric('discount_value', { precision: 10, scale: 2 }).notNull().default('0.00'),
+    minBasketInr: numeric('min_basket_inr', { precision: 10, scale: 2 }).notNull().default('0.00'),
+    trafficSplitPct: integer('traffic_split_pct').notNull().default(50),
+    impressions: integer('impressions').notNull().default(0),
+    redemptions: integer('redemptions').notNull().default(0),
+    grossRevenue: numeric('gross_revenue', { precision: 12, scale: 2 }).notNull().default('0.00'),
+    discountCost: numeric('discount_cost', { precision: 12, scale: 2 }).notNull().default('0.00'),
+    cogsTotal: numeric('cogs_total', { precision: 12, scale: 2 }).notNull().default('0.00'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_mkt_variants_experiment').on(table.experimentId),
+    index('idx_mkt_variants_tenant_code').on(table.tenantId, table.promoCode),
+  ]
+);
+
+export const marketingExperimentLogs = pgTable(
+  'marketing_experiment_logs',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    experimentId: uuid('experiment_id')
+      .notNull()
+      .references(() => marketingExperiments.id, { onDelete: 'cascade' }),
+    variantId: uuid('variant_id')
+      .notNull()
+      .references(() => marketingExperimentVariants.id, { onDelete: 'cascade' }),
+    eventDate: date('event_date').notNull(),
+    impressionsDelta: integer('impressions_delta').notNull().default(0),
+    redemptionsDelta: integer('redemptions_delta').notNull().default(0),
+    revenueDelta: numeric('revenue_delta', { precision: 12, scale: 2 }).notNull().default('0.00'),
+    discountCostDelta: numeric('discount_cost_delta', { precision: 12, scale: 2 }).notNull().default('0.00'),
+    cogsDelta: numeric('cogs_delta', { precision: 12, scale: 2 }).notNull().default('0.00'),
+    source: text('source').notNull().default('campaign_tracker'), // 'campaign_tracker' | 'pos_checkout' | 'seed'
+    notes: text('notes'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_mkt_logs_experiment_date').on(table.experimentId, table.eventDate)]
 );
 
 // ============================================================================

@@ -1,9 +1,18 @@
 import 'dotenv/config';
 import express from 'express';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { platformRouter } from './src/server/routes/platform.ts';
 import { aiRouter } from './src/server/routes/ai.ts';
+import { groceryRouter } from './src/server/routes/grocery.ts';
+import { suppliersRouter } from './src/server/routes/suppliers.ts';
+import { posRouter } from './src/server/routes/pos.ts';
+import { loyaltyRouter } from './src/server/routes/loyalty.ts';
+import { expiryRouter } from './src/server/routes/expiry.ts';
+import { reportsRouter } from './src/server/routes/reports.ts';
+import { experimentsRouter } from './src/server/routes/experiments.ts';
+import { clinicQueueRouter } from './src/server/routes/clinicQueue.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -33,6 +42,7 @@ function apiRateLimit(req: express.Request, res: express.Response, next: express
 
 async function startServer() {
   const app = express();
+  const httpServer = http.createServer(app);
 
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
@@ -49,7 +59,7 @@ async function startServer() {
     res.json({
       status: 'ok',
       service: 'OmniFlow AI Platform',
-      phase: 'Phase 1 — Multi-Tenant Core, Auth, Cloud SQL & Governance',
+      phase: 'Phase 1 + Grocery Catalog, Categories & Inventory Core',
       timestamp: new Date().toISOString(),
     });
   });
@@ -57,6 +67,14 @@ async function startServer() {
   // Rate-limited API routes
   app.use('/api', apiRateLimit);
   app.use('/api', platformRouter);
+  app.use('/api/grocery', groceryRouter);
+  app.use('/api/grocery', suppliersRouter);
+  app.use('/api/grocery/pos', posRouter);
+  app.use('/api/grocery/loyalty', loyaltyRouter);
+  app.use('/api/grocery/expiry', expiryRouter);
+  app.use('/api/grocery/reports', reportsRouter);
+  app.use('/api/grocery/experiments', experimentsRouter);
+  app.use('/api/clinic/queue', clinicQueueRouter);
   app.use('/api/ai', aiRouter);
 
   // Return JSON 404 for unknown API paths
@@ -67,7 +85,11 @@ async function startServer() {
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: { server: httpServer },
+        watch: process.env.DISABLE_HMR === 'true' ? null : undefined,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -79,7 +101,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`OmniFlow AI server running on http://0.0.0.0:${PORT}`);
   });
 }

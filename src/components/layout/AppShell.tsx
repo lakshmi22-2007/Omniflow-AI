@@ -1,24 +1,48 @@
 import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
+  AlertTriangle,
+  Award,
   Building2,
+  CalendarClock,
+  ClipboardCheck,
   CreditCard,
   FileClock,
+  FileDown,
+  FlaskConical,
+  FolderTree,
   LayoutDashboard,
   Layers,
   LogOut,
   Menu,
+  MessageSquare,
   Moon,
+  Package,
+  ScanBarcode,
   Sparkles,
+  Stethoscope,
   Sun,
+  Truck,
   Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import { apiRequest } from '../../lib/api';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export type NavTab =
   | 'overview'
+  | 'pos'
+  | 'catalog'
+  | 'expiry'
+  | 'adjustments'
+  | 'categories'
+  | 'suppliers'
+  | 'loyalty'
+  | 'experiments'
+  | 'clinic-queue'
+  | 'reports'
   | 'organizations'
   | 'team'
   | 'subscriptions'
@@ -29,10 +53,16 @@ export type NavTab =
 interface AppShellProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
+  onOpenChat?: () => void;
   children: React.ReactNode;
 }
 
-export const AppShell: React.FC<AppShellProps> = ({ activeTab, onSelectTab, children }) => {
+export const AppShell: React.FC<AppShellProps> = ({
+  activeTab,
+  onSelectTab,
+  onOpenChat,
+  children,
+}) => {
   const {
     sessionUser,
     memberships,
@@ -47,8 +77,32 @@ export const AppShell: React.FC<AppShellProps> = ({ activeTab, onSelectTab, chil
   const { theme, toggleTheme, locale, setLocale, t } = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  const isGroceryCapable = activeMembership?.industry !== 'clinic';
+  const { data: lowStockData } = useQuery({
+    queryKey: ['grocery-low-stock-alerts', activeTenantId],
+    queryFn: () =>
+      apiRequest<{ count: number; outOfStockCount: number }>('/api/grocery/alerts/low-stock', {
+        tenantId: activeTenantId,
+      }),
+    enabled: Boolean(activeTenantId && isGroceryCapable),
+    staleTime: 30_000,
+  });
+
+  const lowStockCount = lowStockData?.count ?? 0;
+  const outOfStockCount = lowStockData?.outOfStockCount ?? 0;
+
   const navItems: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'overview', label: t('navOverview'), icon: LayoutDashboard },
+    { id: 'pos', label: t('navPos'), icon: ScanBarcode },
+    { id: 'catalog', label: t('navProductCatalog'), icon: Package },
+    { id: 'expiry', label: t('navBatchExpiry'), icon: CalendarClock },
+    { id: 'adjustments', label: t('navStockAdjustments'), icon: ClipboardCheck },
+    { id: 'categories', label: t('navCategories'), icon: FolderTree },
+    { id: 'suppliers', label: t('navSuppliers'), icon: Truck },
+    { id: 'loyalty', label: t('navLoyalty'), icon: Award },
+    { id: 'experiments', label: t('navMarketingExperiments'), icon: FlaskConical },
+    { id: 'clinic-queue', label: t('navClinicQueue'), icon: Stethoscope },
+    { id: 'reports', label: t('navReports'), icon: FileDown },
     { id: 'organizations', label: t('navOrganizations'), icon: Building2 },
     { id: 'team', label: t('navTeam'), icon: Users },
     { id: 'subscriptions', label: t('navSubscriptions'), icon: CreditCard },
@@ -133,7 +187,20 @@ export const AppShell: React.FC<AppShellProps> = ({ activeTab, onSelectTab, chil
               }`}
             >
               <Icon className="h-4 w-4 shrink-0" />
-              <span className="truncate">{item.label}</span>
+              <span className="truncate flex-1">{item.label}</span>
+              {item.id === 'catalog' && lowStockCount > 0 && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums shrink-0 ${
+                    outOfStockCount > 0
+                      ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800/80 dark:bg-red-950/70 dark:text-red-300'
+                      : 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/80 dark:bg-amber-950/70 dark:text-amber-300'
+                  }`}
+                  title={`${lowStockCount} item${lowStockCount === 1 ? '' : 's'} below stock threshold`}
+                >
+                  <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+                  <span>{lowStockCount}</span>
+                </span>
+              )}
             </button>
           );
         })}
@@ -207,6 +274,17 @@ export const AppShell: React.FC<AppShellProps> = ({ activeTab, onSelectTab, chil
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {onOpenChat && (
+              <button
+                type="button"
+                onClick={onOpenChat}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 dark:border-teal-800/80 bg-teal-50/70 dark:bg-teal-950/50 px-2.5 py-1.5 text-xs font-medium text-teal-800 dark:text-teal-300 hover:bg-teal-100/70 dark:hover:bg-teal-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">{t('aiAssistant')}</span>
+              </button>
+            )}
+
             <PWAInstallButton />
 
             <button

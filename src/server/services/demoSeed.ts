@@ -10,16 +10,21 @@ import {
   expenses,
   groceryCustomers,
   inventoryBatches,
+  inventoryMovements,
   labTestOrders,
   organizations,
   patients,
   productCategories,
   products,
+  productVariants,
+  purchaseOrderItems,
+  purchaseOrders,
   salesOrders,
   staffInvitations,
   subscriptions,
   suppliers,
   tenantMemberships,
+  unitConversions,
 } from '../../db/schema.ts';
 import type { DbUser } from '../middleware/auth.ts';
 
@@ -110,12 +115,28 @@ export async function provisionDemoWorkspace(user: DbUser) {
       status: 'active',
     });
 
-    // Seed Grocery Categories, Products, Batches, Suppliers, Customers, Orders, Expenses
+    // Seed Grocery Categories, Products, Variants, Unit Conversions, Batches & Stock Movements
     const [catStaples, catDairy] = await db
       .insert(productCategories)
       .values([
-        { tenantId: groceryOrg.id, name: 'Staples & Grains', slug: 'staples-grains', defaultGstRate: '5.00' },
-        { tenantId: groceryOrg.id, name: 'Fresh Dairy & Bakery', slug: 'dairy-bakery', defaultGstRate: '5.00' },
+        {
+          tenantId: groceryOrg.id,
+          name: 'Staples & Grains',
+          slug: 'staples-grains',
+          description: 'Rice, pulses, cold-pressed oils, and dry pantry staples',
+          hsnPrefix: '1006',
+          defaultGstRate: '5.00',
+          isActive: true,
+        },
+        {
+          tenantId: groceryOrg.id,
+          name: 'Fresh Dairy & Bakery',
+          slug: 'dairy-bakery',
+          description: 'Chilled milk, curd, paneer, and daily artisan bakery lines',
+          hsnPrefix: '0401',
+          defaultGstRate: '5.00',
+          isActive: true,
+        },
       ])
       .returning();
 
@@ -128,6 +149,8 @@ export async function provisionDemoWorkspace(user: DbUser) {
           sku: 'KFM-RICE-05K',
           barcode: '8901234500112',
           name: 'Ponni Boiled Rice 5kg',
+          brand: 'Cauvery Heritage',
+          description: 'Aged single-boiled Tamil Nadu Ponni rice in retail 5kg pack',
           hsnCode: '100630',
           baseUnit: 'pack',
           gstRate: '5.00',
@@ -135,6 +158,7 @@ export async function provisionDemoWorkspace(user: DbUser) {
           sellingPrice: '385.00',
           mrp: '410.00',
           reorderLevel: 25,
+          trackExpiry: true,
         },
         {
           tenantId: groceryOrg.id,
@@ -142,6 +166,8 @@ export async function provisionDemoWorkspace(user: DbUser) {
           sku: 'KFM-MILK-1L',
           barcode: '8901234500228',
           name: 'Farm Fresh Toned Milk 1L',
+          brand: 'Kaveri Farms',
+          description: 'Pasteurized 3% fat chilled toned milk pouch',
           hsnCode: '040120',
           baseUnit: 'ltr',
           gstRate: '0.00',
@@ -149,6 +175,7 @@ export async function provisionDemoWorkspace(user: DbUser) {
           sellingPrice: '58.00',
           mrp: '60.00',
           reorderLevel: 40,
+          trackExpiry: true,
         },
         {
           tenantId: groceryOrg.id,
@@ -156,6 +183,8 @@ export async function provisionDemoWorkspace(user: DbUser) {
           sku: 'KFM-OIL-1L',
           barcode: '8901234500334',
           name: 'Cold-Pressed Gingelly Oil 1L',
+          brand: 'Idhayam Artisanal',
+          description: 'Wood-pressed sesame oil in food-grade 1L bottle',
           hsnCode: '151550',
           baseUnit: 'ltr',
           gstRate: '5.00',
@@ -163,52 +192,300 @@ export async function provisionDemoWorkspace(user: DbUser) {
           sellingPrice: '420.00',
           mrp: '450.00',
           reorderLevel: 20,
+          trackExpiry: true,
         },
       ])
       .returning();
 
-    await db.insert(inventoryBatches).values([
+    await db.insert(productVariants).values([
+      {
+        tenantId: groceryOrg.id,
+        productId: prodRice.id,
+        variantName: 'Wholesale 25kg Sack (5 x 5kg)',
+        sku: 'KFM-RICE-25K',
+        barcode: '8901234500119',
+        unitName: 'sack',
+        conversionFactorToBase: '5.0000',
+        costPrice: '1500.00',
+        sellingPrice: '1850.00',
+        mrp: '2050.00',
+        isActive: true,
+      },
+      {
+        tenantId: groceryOrg.id,
+        productId: prodOil.id,
+        variantName: 'Carton Case of 12 x 1L',
+        sku: 'KFM-OIL-C12',
+        barcode: '8901234500341',
+        unitName: 'case',
+        conversionFactorToBase: '12.0000',
+        costPrice: '3780.00',
+        sellingPrice: '4860.00',
+        mrp: '5400.00',
+        isActive: true,
+      },
+    ]);
+
+    await db.insert(unitConversions).values([
+      {
+        tenantId: groceryOrg.id,
+        productId: null,
+        fromUnit: 'kg',
+        toUnit: 'g',
+        multiplier: '1000.0000',
+        notes: 'Standard metric weight conversion',
+      },
+      {
+        tenantId: groceryOrg.id,
+        productId: null,
+        fromUnit: 'ltr',
+        toUnit: 'ml',
+        multiplier: '1000.0000',
+        notes: 'Standard metric volume conversion',
+      },
+      {
+        tenantId: groceryOrg.id,
+        productId: prodRice.id,
+        fromUnit: 'sack',
+        toUnit: 'pack',
+        multiplier: '5.0000',
+        notes: '1 wholesale 25kg rice sack equals 5 x 5kg retail packs',
+      },
+      {
+        tenantId: groceryOrg.id,
+        productId: prodOil.id,
+        fromUnit: 'case',
+        toUnit: 'ltr',
+        multiplier: '12.0000',
+        notes: '1 distributor oil carton equals 12 x 1L bottles',
+      },
+    ]);
+
+    const [batchRice, batchMilk, batchOil] = await db
+      .insert(inventoryBatches)
+      .values([
+        {
+          tenantId: groceryOrg.id,
+          branchId: chnBranch.id,
+          productId: prodRice.id,
+          batchNo: 'BCH-26-11A',
+          manufactureDate: isoDateOffset(-20),
+          expiryDate: isoDateOffset(140),
+          qtyOnHand: 68,
+          costPrice: '310.00',
+          mrp: '410.00',
+        },
+        {
+          tenantId: groceryOrg.id,
+          branchId: chnBranch.id,
+          productId: prodMilk.id,
+          batchNo: 'MLK-26-119',
+          manufactureDate: isoDateOffset(-2),
+          expiryDate: isoDateOffset(3),
+          qtyOnHand: 22,
+          costPrice: '48.00',
+          mrp: '60.00',
+        },
+        {
+          tenantId: groceryOrg.id,
+          branchId: cbeBranch.id,
+          productId: prodOil.id,
+          batchNo: 'OIL-26-102',
+          manufactureDate: isoDateOffset(-15),
+          expiryDate: isoDateOffset(180),
+          qtyOnHand: 34,
+          costPrice: '325.00',
+          mrp: '450.00',
+        },
+      ])
+      .returning();
+
+    await db.insert(inventoryMovements).values([
       {
         tenantId: groceryOrg.id,
         branchId: chnBranch.id,
         productId: prodRice.id,
-        batchNo: 'BCH-26-11A',
-        expiryDate: isoDateOffset(140),
-        qtyOnHand: 68,
-        costPrice: '310.00',
-        mrp: '410.00',
+        batchId: batchRice.id,
+        movementType: 'opening',
+        qtyDelta: 68,
+        unitUsed: 'pack',
+        convertedBaseQty: '68.0000',
+        unitCost: '310.00',
+        reason: 'Opening stock audit — Chennai Flagship',
+        referenceNo: 'OPEN-CHN-001',
+        createdByUserId: user.id,
       },
       {
         tenantId: groceryOrg.id,
         branchId: chnBranch.id,
         productId: prodMilk.id,
-        batchNo: 'MLK-26-119',
-        expiryDate: isoDateOffset(3),
-        qtyOnHand: 22,
-        costPrice: '48.00',
-        mrp: '60.00',
+        batchId: batchMilk.id,
+        movementType: 'purchase_in',
+        qtyDelta: 22,
+        unitUsed: 'ltr',
+        convertedBaseQty: '22.0000',
+        unitCost: '48.00',
+        reason: 'Morning dairy cold-chain receipt',
+        referenceNo: 'GRN-MLK-119',
+        createdByUserId: user.id,
       },
       {
         tenantId: groceryOrg.id,
         branchId: cbeBranch.id,
         productId: prodOil.id,
-        batchNo: 'OIL-26-102',
-        expiryDate: isoDateOffset(180),
-        qtyOnHand: 34,
-        costPrice: '325.00',
-        mrp: '450.00',
+        batchId: batchOil.id,
+        movementType: 'opening',
+        qtyDelta: 34,
+        unitUsed: 'ltr',
+        convertedBaseQty: '34.0000',
+        unitCost: '325.00',
+        reason: 'Opening stock audit — Coimbatore Express',
+        referenceNo: 'OPEN-CBE-002',
+        createdByUserId: user.id,
       },
     ]);
 
-    await db.insert(suppliers).values({
-      tenantId: groceryOrg.id,
-      name: 'Cauvery Agro Distributors Pvt Ltd',
-      gstin: '33AABCC9042K1Z1',
-      contactName: 'S. Karthikeyan',
-      phone: '+91 98400 71234',
-      email: 'dispatch@cauveryagro.example',
-      paymentTermsDays: 15,
-    });
+    const [supCauvery, supDairy, supOil] = await db
+      .insert(suppliers)
+      .values([
+        {
+          tenantId: groceryOrg.id,
+          name: 'Cauvery Agro Distributors Pvt Ltd',
+          gstin: '33AABCC9042K1Z1',
+          contactName: 'S. Karthikeyan',
+          phone: '+91 98400 71234',
+          email: 'dispatch@cauveryagro.example',
+          city: 'Thanjavur',
+          address: '14 Mill Road, Industrial Estate, Thanjavur, TN 613004',
+          leadTimeDays: 2,
+          paymentTermsDays: 15,
+          notes: 'Primary staples & Ponni rice wholesale partner; morning dock slot 06:00–09:00.',
+          isActive: true,
+        },
+        {
+          tenantId: groceryOrg.id,
+          name: 'Nilgiri Cold-Chain Dairy Cooperative',
+          gstin: '33AADCN4108P1Z4',
+          contactName: 'Revathi Balasubramanian',
+          phone: '+91 98422 55310',
+          email: 'orders@nilgiridairy.example',
+          city: 'Coimbatore',
+          address: '88 Mettupalayam Road, Chilling Plant 2, Coimbatore, TN 641043',
+          leadTimeDays: 1,
+          paymentTermsDays: 7,
+          notes: 'Daily refrigerated van dispatch; temperature-logged crates required.',
+          isActive: true,
+        },
+        {
+          tenantId: groceryOrg.id,
+          name: 'Madurai Wood-Press Oil Mills',
+          gstin: '33AAEFM6219L1Z9',
+          contactName: 'V. Muruganandam',
+          phone: '+91 94430 88219',
+          email: 'sales@maduraioils.example',
+          city: 'Madurai',
+          address: '219 Sivagangai Main Road, Madurai, TN 625020',
+          leadTimeDays: 4,
+          paymentTermsDays: 30,
+          notes: 'Supplies cold-pressed gingelly and groundnut oils in 12-bottle cartons.',
+          isActive: true,
+        },
+      ])
+      .returning();
+
+    const [poRiceReceived, poMilkOrdered, poOilDraft] = await db
+      .insert(purchaseOrders)
+      .values([
+        {
+          tenantId: groceryOrg.id,
+          branchId: chnBranch.id,
+          supplierId: supCauvery.id,
+          poNumber: `PO-${suffix.toUpperCase()}-2601`,
+          status: 'received',
+          orderDate: isoDateOffset(-6),
+          expectedDeliveryDate: isoDateOffset(-4),
+          paymentDueDate: isoDateOffset(9),
+          receivedAt: addDays(-4),
+          subtotal: '15500.00',
+          taxTotal: '775.00',
+          grandTotal: '16275.00',
+          notes: 'Monthly Ponni boiled rice replenishment for Chennai Flagship',
+          createdByUserId: user.id,
+        },
+        {
+          tenantId: groceryOrg.id,
+          branchId: chnBranch.id,
+          supplierId: supDairy.id,
+          poNumber: `PO-${suffix.toUpperCase()}-2602`,
+          status: 'ordered',
+          orderDate: isoDateOffset(0),
+          expectedDeliveryDate: isoDateOffset(1),
+          paymentDueDate: isoDateOffset(7),
+          subtotal: '2880.00',
+          taxTotal: '0.00',
+          grandTotal: '2880.00',
+          notes: 'Urgent replenishment for low-stock Farm Fresh Toned Milk 1L',
+          createdByUserId: user.id,
+        },
+        {
+          tenantId: groceryOrg.id,
+          branchId: cbeBranch.id,
+          supplierId: supOil.id,
+          poNumber: `PO-${suffix.toUpperCase()}-2603`,
+          status: 'draft',
+          orderDate: isoDateOffset(0),
+          expectedDeliveryDate: isoDateOffset(4),
+          paymentDueDate: isoDateOffset(30),
+          subtotal: '7800.00',
+          taxTotal: '390.00',
+          grandTotal: '8190.00',
+          notes: 'Coimbatore branch festival stock draft — awaiting branch manager confirmation',
+          createdByUserId: user.id,
+        },
+      ])
+      .returning();
+
+    await db.insert(purchaseOrderItems).values([
+      {
+        tenantId: groceryOrg.id,
+        purchaseOrderId: poRiceReceived.id,
+        productId: prodRice.id,
+        orderedQty: 50,
+        receivedQty: 50,
+        unitName: 'pack',
+        unitCost: '310.00',
+        gstRate: '5.00',
+        lineTotal: '16275.00',
+        batchNo: 'BCH-26-11A',
+        expiryDate: isoDateOffset(140),
+      },
+      {
+        tenantId: groceryOrg.id,
+        purchaseOrderId: poMilkOrdered.id,
+        productId: prodMilk.id,
+        orderedQty: 60,
+        receivedQty: 0,
+        unitName: 'ltr',
+        unitCost: '48.00',
+        gstRate: '0.00',
+        lineTotal: '2880.00',
+        batchNo: 'MLK-26-124',
+        expiryDate: isoDateOffset(7),
+      },
+      {
+        tenantId: groceryOrg.id,
+        purchaseOrderId: poOilDraft.id,
+        productId: prodOil.id,
+        orderedQty: 24,
+        receivedQty: 0,
+        unitName: 'ltr',
+        unitCost: '325.00',
+        gstRate: '5.00',
+        lineTotal: '8190.00',
+        batchNo: 'OIL-26-118',
+        expiryDate: isoDateOffset(195),
+      },
+    ]);
 
     const [cust1] = await db
       .insert(groceryCustomers)

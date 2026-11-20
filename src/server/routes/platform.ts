@@ -23,6 +23,7 @@ import {
   users,
 } from '../../db/schema.ts';
 import { PLAN_TIERS, PLATFORM_ROLES, ROLE_DEFINITIONS } from '../lib/rbac.ts';
+import { evaluateStockAlert, extractLowStockSettings } from '../lib/inventoryMath.ts';
 import { type AuthRequest, recordAuditLog, requireAuth, requireTenant } from '../middleware/auth.ts';
 import { provisionDemoWorkspace } from '../services/demoSeed.ts';
 
@@ -224,6 +225,7 @@ platformRouter.get('/dashboard/overview', requireAuth, requireTenant(), async (r
 
   try {
     const [
+      orgRows,
       branchRows,
       memberRows,
       inviteRows,
@@ -240,6 +242,11 @@ platformRouter.get('/dashboard/overview', requireAuth, requireTenant(), async (r
       appointmentRows,
       labRows,
     ] = await Promise.all([
+      db
+        .select({ settingsJson: organizations.settingsJson })
+        .from(organizations)
+        .where(eq(organizations.id, tenantId))
+        .limit(1),
       db.select().from(branches).where(eq(branches.tenantId, tenantId)).orderBy(desc(branches.isPrimary)),
       db.select().from(tenantMemberships).where(eq(tenantMemberships.tenantId, tenantId)),
       db
@@ -302,7 +309,7 @@ platformRouter.get('/dashboard/overview', requireAuth, requireTenant(), async (r
     const operatingExpenses = expenseRows.reduce((acc, row) => acc + Number(row.amount || 0), 0);
     const netProfit = grossProfit - operatingExpenses;
 
-    // Expiry risk within 7 days
+    // Expiry risk within 7 days & low-stock evaluation
     const nowMs = Date.now();
     const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
     const expiringSoonBatches = batchRows.filter((b) => {
@@ -310,6 +317,15 @@ platformRouter.get('/dashboard/overview', requireAuth, requireTenant(), async (r
       const diff = new Date(b.expiryDate).getTime() - nowMs;
       return diff >= 0 && diff <= sevenDaysMs;
     });
+
+    const alertSettings = extractLowStockSettings(orgRows[0]?.settingsJson);
+    const stockByProduct = new Map<string, number>();
+    for (const b of batchRows) {
+      stockByProduct.set(b.productId, (stockByProduct.get(b.productId) ?? 0) + b.qtyOnHand);
+    }
+    const lowStockCount = productRows.filter(
+      (p) => evaluateStockAlert(stockByProduct.get(p.id) ?? 0, p.reorderLevel, alertSettings).isLowStock
+    ).length;
 
     const chartSeries = [
       { period: 'Mon', revenue: Math.round(totalRevenue * 0.14), grossProfit: Math.round(grossProfit * 0.14), netProfit: Math.round(Math.max(0, netProfit) * 0.13) },
@@ -337,6 +353,7 @@ platformRouter.get('/dashboard/overview', requireAuth, requireTenant(), async (r
         grocery: {
           productCount: productRows.length,
           batchCount: batchRows.length,
+          lowStockCount,
           expiringSoonCount: expiringSoonBatches.length,
           orderCount: orderRows.length,
           customerCount: customerRows.length,
