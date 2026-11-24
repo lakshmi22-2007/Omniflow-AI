@@ -696,6 +696,7 @@ export const appointments = pgTable(
     tokenNo: integer('token_no').notNull(),
     appointmentType: text('appointment_type').notNull().default('booked'), // 'booked' | 'walk_in'
     scheduledAt: timestamp('scheduled_at', { withTimezone: true }).notNull(),
+    durationMin: integer('duration_min').notNull().default(15),
     status: text('status').notNull().default('scheduled'), // 'scheduled' | 'checked_in' | 'in_consultation' | 'completed' | 'cancelled'
     estimatedWaitMin: integer('estimated_wait_min').notNull().default(10),
     chiefComplaint: text('chief_complaint'),
@@ -704,6 +705,95 @@ export const appointments = pgTable(
   (table) => [
     index('idx_appointments_tenant_scheduled').on(table.tenantId, table.scheduledAt),
     index('idx_appointments_doctor_status').on(table.doctorId, table.status),
+  ]
+);
+
+export const doctorAvailabilityBlocks = pgTable(
+  'doctor_availability_blocks',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    branchId: uuid('branch_id')
+      .notNull()
+      .references(() => branches.id, { onDelete: 'cascade' }),
+    doctorId: uuid('doctor_id')
+      .notNull()
+      .references(() => doctors.id, { onDelete: 'cascade' }),
+    blockType: text('block_type').notNull().default('available'), // 'available' | 'break' | 'leave' | 'procedure'
+    title: text('title').notNull(),
+    startTime: timestamp('start_time', { withTimezone: true }).notNull(),
+    endTime: timestamp('end_time', { withTimezone: true }).notNull(),
+    slotDurationMin: integer('slot_duration_min').notNull().default(15),
+    notes: text('notes'),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_doc_avail_blocks_tenant_doctor').on(table.tenantId, table.doctorId, table.startTime),
+    index('idx_doc_avail_blocks_tenant_time').on(table.tenantId, table.startTime, table.endTime),
+  ]
+);
+
+export const clinicCheckinKiosks = pgTable(
+  'clinic_checkin_kiosks',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    branchId: uuid('branch_id')
+      .notNull()
+      .references(() => branches.id, { onDelete: 'cascade' }),
+    kioskCode: text('kiosk_code').notNull(),
+    entranceLabel: text('entrance_label').notNull().default('Main Reception Entrance'),
+    isActive: boolean('is_active').notNull().default(true),
+    requirePhoneLast4: boolean('require_phone_last4').notNull().default(true),
+    autoAddToQueue: boolean('auto_add_to_queue').notNull().default(true),
+    welcomeMessage: text('welcome_message')
+      .notNull()
+      .default('Scan to verify your appointment and alert the reception desk.'),
+    rotatedAt: timestamp('rotated_at', { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_clinic_checkin_kiosks_code').on(table.kioskCode),
+    index('idx_clinic_checkin_kiosks_tenant').on(table.tenantId, table.branchId),
+  ]
+);
+
+export const patientSelfCheckins = pgTable(
+  'patient_self_checkins',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    branchId: uuid('branch_id')
+      .notNull()
+      .references(() => branches.id, { onDelete: 'cascade' }),
+    kioskId: uuid('kiosk_id')
+      .notNull()
+      .references(() => clinicCheckinKiosks.id, { onDelete: 'cascade' }),
+    appointmentId: uuid('appointment_id')
+      .notNull()
+      .references(() => appointments.id, { onDelete: 'cascade' }),
+    patientId: uuid('patient_id')
+      .notNull()
+      .references(() => patients.id, { onDelete: 'cascade' }),
+    verificationMethod: text('verification_method').notNull().default('phone_lookup'),
+    arrivalNote: text('arrival_note'),
+    receptionStatus: text('reception_status').notNull().default('pending_ack'), // 'pending_ack' | 'acknowledged' | 'called_in'
+    acknowledgedByUserId: uuid('acknowledged_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true }),
+    checkedInAt: timestamp('checked_in_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_self_checkins_tenant_time').on(table.tenantId, table.checkedInAt),
+    index('idx_self_checkins_appointment').on(table.appointmentId),
   ]
 );
 

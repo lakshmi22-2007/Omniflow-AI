@@ -1,9 +1,12 @@
-import { EventEmitter } from 'events';
 import { Router } from 'express';
 import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import { appointments, branches, doctors, patients } from '../../db/schema.ts';
+import {
+  clinicEventBus,
+  type ClinicQueueBroadcastEvent,
+} from '../lib/clinicEventBus.ts';
 import {
   computeClinicQueueState,
   computeDailyPatientFlowAnalytics,
@@ -24,27 +27,8 @@ import {
 
 export const clinicQueueRouter = Router();
 
-// Server-authoritative real-time pub/sub for connected receptionist consoles
-const queueEventBus = new EventEmitter();
-queueEventBus.setMaxListeners(200);
-
-interface QueueBroadcastEvent {
-  tenantId: string;
-  eventType:
-    | 'token_issued'
-    | 'status_updated'
-    | 'called_next'
-    | 'doctor_availability_changed'
-    | 'queue_bootstrapped';
-  appointmentId?: string;
-  doctorId?: string;
-  tokenNo?: number;
-  status?: string;
-  timestamp: string;
-}
-
-function broadcastQueueEvent(event: QueueBroadcastEvent) {
-  queueEventBus.emit(`tenant:${event.tenantId}`, event);
+function broadcastQueueEvent(event: ClinicQueueBroadcastEvent) {
+  clinicEventBus.emitTenantEvent(event);
 }
 
 const issueTokenSchema = z
@@ -378,11 +362,11 @@ clinicQueueRouter.get('/stream', requireAuth, requireTenant(), (req: AuthRequest
     })}\n\n`
   );
 
-  const onEvent = (payload: QueueBroadcastEvent) => {
+  const onEvent = (payload: ClinicQueueBroadcastEvent) => {
     res.write(`event: queue_updated\ndata: ${JSON.stringify(payload)}\n\n`);
   };
 
-  queueEventBus.on(`tenant:${tenantId}`, onEvent);
+  const unsubscribe = clinicEventBus.subscribeTenant(tenantId, onEvent);
 
   const heartbeat = setInterval(() => {
     res.write(`: heartbeat ${Date.now()}\n\n`);
@@ -390,7 +374,7 @@ clinicQueueRouter.get('/stream', requireAuth, requireTenant(), (req: AuthRequest
 
   req.on('close', () => {
     clearInterval(heartbeat);
-    queueEventBus.off(`tenant:${tenantId}`, onEvent);
+    unsubscribe();
   });
 });
 

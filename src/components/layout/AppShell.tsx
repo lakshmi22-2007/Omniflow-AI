@@ -5,6 +5,7 @@ import {
   Award,
   Building2,
   CalendarClock,
+  CalendarDays,
   ClipboardCheck,
   CreditCard,
   FileClock,
@@ -19,6 +20,7 @@ import {
   Microscope,
   Moon,
   Package,
+  QrCode,
   ScanBarcode,
   Sparkles,
   Stethoscope,
@@ -42,7 +44,9 @@ export type NavTab =
   | 'suppliers'
   | 'loyalty'
   | 'experiments'
+  | 'clinic-appointments'
   | 'clinic-queue'
+  | 'self-checkin'
   | 'lab-orders'
   | 'reports'
   | 'organizations'
@@ -103,7 +107,9 @@ export const AppShell: React.FC<AppShellProps> = ({
     { id: 'suppliers', label: t('navSuppliers'), icon: Truck },
     { id: 'loyalty', label: t('navLoyalty'), icon: Award },
     { id: 'experiments', label: t('navMarketingExperiments'), icon: FlaskConical },
+    { id: 'clinic-appointments', label: t('navClinicAppointments'), icon: CalendarDays },
     { id: 'clinic-queue', label: t('navClinicQueue'), icon: Stethoscope },
+    { id: 'self-checkin', label: t('navSelfCheckin'), icon: QrCode },
     { id: 'lab-orders', label: t('navLabOrders'), icon: Microscope },
     { id: 'reports', label: t('navReports'), icon: FileDown },
     { id: 'organizations', label: t('navOrganizations'), icon: Building2 },

@@ -13,6 +13,8 @@ import { expiryRouter } from './src/server/routes/expiry.ts';
 import { reportsRouter } from './src/server/routes/reports.ts';
 import { experimentsRouter } from './src/server/routes/experiments.ts';
 import { clinicQueueRouter } from './src/server/routes/clinicQueue.ts';
+import { clinicAppointmentsRouter } from './src/server/routes/clinicAppointments.ts';
+import { clinicSelfCheckinRouter } from './src/server/routes/clinicSelfCheckin.ts';
 import { labOrdersRouter } from './src/server/routes/labOrders.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -76,6 +78,8 @@ async function startServer() {
   app.use('/api/grocery/reports', reportsRouter);
   app.use('/api/grocery/experiments', experimentsRouter);
   app.use('/api/clinic/queue', clinicQueueRouter);
+  app.use('/api/clinic/appointments', clinicAppointmentsRouter);
+  app.use('/api/clinic/self-checkin', clinicSelfCheckinRouter);
   app.use('/api/clinic/lab-orders', labOrdersRouter);
   app.use('/api/ai', aiRouter);
 

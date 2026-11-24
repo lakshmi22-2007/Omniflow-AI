@@ -10,12 +10,15 @@ import { ArchitectureModule } from './components/modules/ArchitectureModule';
 import { AuditLogsModule } from './components/modules/AuditLogsModule';
 import { BatchExpiryDashboard } from './components/modules/BatchExpiryDashboard';
 import { CategoriesModule } from './components/modules/CategoriesModule';
+import { ClinicAppointmentsModule } from './components/modules/ClinicAppointmentsModule';
 import { ClinicQueueModule } from './components/modules/ClinicQueueModule';
 import { LabOrdersModule } from './components/modules/LabOrdersModule';
 import { LoyaltyProgramModule } from './components/modules/LoyaltyProgramModule';
 import { MarketingExperimentModule } from './components/modules/MarketingExperimentModule';
 import { OrganizationsModule } from './components/modules/OrganizationsModule';
 import { OverviewModule } from './components/modules/OverviewModule';
+import { PatientCheckinPortal } from './components/modules/PatientCheckinPortal';
+import { PatientSelfCheckinModule } from './components/modules/PatientSelfCheckinModule';
 import { PosModule } from './components/modules/PosModule';
 import { ProductCatalogModule } from './components/modules/ProductCatalogModule';
 import { ReportsModule } from './components/modules/ReportsModule';
@@ -36,11 +39,41 @@ const queryClient = new QueryClient({
   },
 });
 
+function readStandaloneKioskParam(): string | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get('checkin') ?? params.get('kiosk');
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  return cleaned.length >= 6 ? cleaned : null;
+}
+
 const OmniFlowAppContent: React.FC = () => {
   const { firebaseUser, memberships, loading } = useAuth();
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [chatOpen, setChatOpen] = useState(false);
   const [chatDefaultRole, setChatDefaultRole] = useState<ChatPersonaRole>('inventory_auditor');
+  const [standaloneKioskCode, setStandaloneKioskCode] = useState<string | null>(() =>
+    readStandaloneKioskParam(),
+  );
+
+  if (standaloneKioskCode) {
+    return (
+      <PatientCheckinPortal
+        standalone
+        initialKioskCode={standaloneKioskCode}
+        onExitStandalone={() => {
+          setStandaloneKioskCode(null);
+          if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('checkin');
+            url.searchParams.delete('kiosk');
+            window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+          }
+        }}
+      />
+    );
+  }
 
   if (loading) {
     return (
@@ -92,7 +125,9 @@ const OmniFlowAppContent: React.FC = () => {
         {activeTab === 'suppliers' && <SuppliersModule />}
         {activeTab === 'loyalty' && <LoyaltyProgramModule />}
         {activeTab === 'experiments' && <MarketingExperimentModule />}
+        {activeTab === 'clinic-appointments' && <ClinicAppointmentsModule />}
         {activeTab === 'clinic-queue' && <ClinicQueueModule />}
+        {activeTab === 'self-checkin' && <PatientSelfCheckinModule />}
         {activeTab === 'lab-orders' && <LabOrdersModule />}
         {activeTab === 'reports' && <ReportsModule />}
         {activeTab === 'organizations' && <OrganizationsModule />}

@@ -39,7 +39,10 @@ const SCHEMA_DOMAINS = [
     tables: [
       'doctors (TNMC registration_no, fee, avg_consult_min)',
       'patients (UHID, consent_json, is_synthetic flag)',
-      'appointments (token_no, booked/walk_in, wait estimation)',
+      'appointments (token_no, booked/walk_in, duration_min, wait estimation)',
+      'doctor_availability_blocks (OPD shifts, breaks, leave & procedure blocks)',
+      'clinic_checkin_kiosks (rotatable entrance QR code, welcome prompt, phone verification)',
+      'patient_self_checkins (QR arrival logs, reception acknowledgement & queue sync)',
       'consultations (SOAP notes, vitals, doctor_approved_at)',
       'prescriptions (items_json, doctor_signed_at, dispense_status)',
       'lab_test_orders (test_code, status, verified_by_user_id)',
@@ -65,7 +68,9 @@ const API_ENDPOINTS = [
   { method: 'GET/POST/PATCH', path: '/api/grocery/purchase-orders', desc: 'Supplier-linked purchase orders with atomic receiving into inventory batches' },
   { method: 'GET/PUT/POST', path: '/api/grocery/loyalty/overview & /settings', desc: 'Reward point accrual rates, tier multipliers, top loyalty leaders & audited point adjustments' },
   { method: 'GET/POST/PATCH', path: '/api/grocery/experiments', desc: 'Marketing Experiment Engine for A/B & A/B/C promo testing, Z-test significance, daily trends & winner promotion' },
+  { method: 'GET/POST/PATCH/DELETE', path: '/api/clinic/appointments & /blocks', desc: 'Calendar appointment slot booking, double-booking conflict guard, rescheduling & doctor availability blocks' },
   { method: 'GET/POST/PATCH', path: '/api/clinic/queue, /stream & /analytics', desc: 'Real-time Clinic Queue & Token Management with SSE broadcasts, next-in-line dispatch & daily patient flow/peak-hour analytics' },
+  { method: 'GET/POST/PATCH', path: '/api/clinic/self-checkin & /public/*', desc: 'Entrance QR code kiosk management, privacy-masked patient verification, instant queue check-in & live SSE reception alerts' },
   { method: 'GET/POST/PATCH', path: '/api/clinic/lab-orders & /sign-off', desc: 'Diagnostic test catalog, lab result/file uploads, reference-range flagging & physician approval sign-off' },
   { method: 'GET', path: '/api/grocery/reports/inventory & /sales', desc: 'Formatted Product Inventory and Sales/Profitability report data for CSV & PDF export' },
   { method: 'GET/PATCH', path: '/api/subscription', desc: 'Inspect and switch Starter / Growth / Enterprise plan tiers' },
@@ -111,7 +116,7 @@ export const ArchitectureModule: React.FC = () => {
             {t('navArchitecture')}
           </h1>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            27-table normalized PostgreSQL schema, tenant-isolated REST API contract, Indian compliance controls, and implementation milestones.
+            29-table normalized PostgreSQL schema, tenant-isolated REST API contract, Indian compliance controls, and implementation milestones.
           </p>
         </div>
         <button
