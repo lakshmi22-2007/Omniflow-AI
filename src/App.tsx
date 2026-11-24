@@ -11,6 +11,7 @@ import { AuditLogsModule } from './components/modules/AuditLogsModule';
 import { BatchExpiryDashboard } from './components/modules/BatchExpiryDashboard';
 import { CategoriesModule } from './components/modules/CategoriesModule';
 import { ClinicQueueModule } from './components/modules/ClinicQueueModule';
+import { LabOrdersModule } from './components/modules/LabOrdersModule';
 import { LoyaltyProgramModule } from './components/modules/LoyaltyProgramModule';
 import { MarketingExperimentModule } from './components/modules/MarketingExperimentModule';
 import { OrganizationsModule } from './components/modules/OrganizationsModule';
@@ -92,6 +93,7 @@ const OmniFlowAppContent: React.FC = () => {
         {activeTab === 'loyalty' && <LoyaltyProgramModule />}
         {activeTab === 'experiments' && <MarketingExperimentModule />}
         {activeTab === 'clinic-queue' && <ClinicQueueModule />}
+        {activeTab === 'lab-orders' && <LabOrdersModule />}
         {activeTab === 'reports' && <ReportsModule />}
         {activeTab === 'organizations' && <OrganizationsModule />}
         {activeTab === 'team' && <TeamAccessModule />}

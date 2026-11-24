@@ -16,6 +16,7 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  Microscope,
   Moon,
   Package,
   ScanBarcode,
@@ -42,6 +43,7 @@ export type NavTab =
   | 'loyalty'
   | 'experiments'
   | 'clinic-queue'
+  | 'lab-orders'
   | 'reports'
   | 'organizations'
   | 'team'
@@ -102,6 +104,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     { id: 'loyalty', label: t('navLoyalty'), icon: Award },
     { id: 'experiments', label: t('navMarketingExperiments'), icon: FlaskConical },
     { id: 'clinic-queue', label: t('navClinicQueue'), icon: Stethoscope },
+    { id: 'lab-orders', label: t('navLabOrders'), icon: Microscope },
     { id: 'reports', label: t('navReports'), icon: FileDown },
     { id: 'organizations', label: t('navOrganizations'), icon: Building2 },
     { id: 'team', label: t('navTeam'), icon: Users },

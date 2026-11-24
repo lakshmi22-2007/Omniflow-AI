@@ -6,9 +6,12 @@ import { db } from '../../db/index.ts';
 import { appointments, branches, doctors, patients } from '../../db/schema.ts';
 import {
   computeClinicQueueState,
+  computeDailyPatientFlowAnalytics,
+  computeElapsedMinutes,
   getNextTokenNumber,
   validateQueueTransition,
   type AppointmentStatus,
+  type FlowAnalyticsRange,
   type RawDoctor,
   type RawQueueAppointment,
 } from '../lib/clinicQueueMath.ts';
@@ -193,6 +196,171 @@ async function ensureClinicDemoQueueEnriched(tenantId: string, industry: string)
   ]);
 }
 
+/**
+ * Seeds realistic synthetic 7-day completed OPD flow history (morning & evening clinic waves)
+ * once for clinic tenants that have doctors & patients but minimal historical completed visits,
+ * so the Daily Patient Flow Trends dashboard visualizes rich PostgreSQL-backed peak hours and wait times.
+ */
+async function ensureClinicFlowHistorySeeded(
+  tenantId: string,
+  industry: string,
+  tzOffsetMin: number
+) {
+  if (industry !== 'clinic') return;
+
+  const [docRows, patRows, branchRows, apptRows] = await Promise.all([
+    db.select().from(doctors).where(eq(doctors.tenantId, tenantId)),
+    db.select().from(patients).where(eq(patients.tenantId, tenantId)),
+    db.select().from(branches).where(eq(branches.tenantId, tenantId)),
+    db
+      .select({ id: appointments.id, status: appointments.status })
+      .from(appointments)
+      .where(eq(appointments.tenantId, tenantId)),
+  ]);
+
+  if (docRows.length === 0 || patRows.length === 0 || branchRows.length === 0) return;
+
+  const completedCount = apptRows.filter((a) => a.status === 'completed').length;
+  if (completedCount >= 8) return;
+
+  const branchId = docRows[0].branchId || branchRows[0].id;
+  const clampedOffset = Math.max(-840, Math.min(840, Math.round(tzOffsetMin)));
+
+  // Compute start-of-today in the clinic's local timezone
+  const nowMs = Date.now();
+  const nowLocal = new Date(nowMs - clampedOffset * 60_000);
+  const startOfTodayLocalMs = Date.UTC(
+    nowLocal.getUTCFullYear(),
+    nowLocal.getUTCMonth(),
+    nowLocal.getUTCDate()
+  );
+
+  // Convert (daysAgo, localHour, localMinute) back into UTC Date
+  const makeLocalTimestamp = (daysAgo: number, hour: number, minute: number) => {
+    const localMs =
+      startOfTodayLocalMs - daysAgo * 86_400_000 + hour * 3_600_000 + minute * 60_000;
+    return new Date(localMs + clampedOffset * 60_000);
+  };
+
+  // Realistic clinic daily flow profile: morning surge (10-12) & evening surge (17-19)
+  const dailyTemplates: Array<{
+    daysAgo: number;
+    slots: Array<{ hour: number; min: number; type: 'walk_in' | 'booked'; waitMin: number; complaint: string }>;
+  }> = [
+    {
+      daysAgo: 6,
+      slots: [
+        { hour: 9, min: 15, type: 'booked', waitMin: 8, complaint: 'Routine diabetes review (Synthetic)' },
+        { hour: 10, min: 10, type: 'walk_in', waitMin: 18, complaint: 'Viral fever & body ache (Synthetic)' },
+        { hour: 10, min: 35, type: 'booked', waitMin: 22, complaint: 'Hypertension follow-up (Synthetic)' },
+        { hour: 11, min: 20, type: 'walk_in', waitMin: 19, complaint: 'Seasonal allergy consult (Synthetic)' },
+        { hour: 17, min: 15, type: 'walk_in', waitMin: 16, complaint: 'Pediatric cough evaluation (Synthetic)' },
+        { hour: 18, min: 10, type: 'booked', waitMin: 14, complaint: 'Thyroid panel follow-up (Synthetic)' },
+      ],
+    },
+    {
+      daysAgo: 5,
+      slots: [
+        { hour: 9, min: 30, type: 'booked', waitMin: 9, complaint: 'Lipid profile consultation (Synthetic)' },
+        { hour: 10, min: 5, type: 'booked', waitMin: 17, complaint: 'Post-viral fatigue check (Synthetic)' },
+        { hour: 10, min: 45, type: 'walk_in', waitMin: 24, complaint: 'Acute gastritis symptoms (Synthetic)' },
+        { hour: 11, min: 15, type: 'walk_in', waitMin: 21, complaint: 'Migraine management review (Synthetic)' },
+        { hour: 12, min: 10, type: 'booked', waitMin: 12, complaint: 'Immunization follow-up (Synthetic)' },
+        { hour: 17, min: 30, type: 'walk_in', waitMin: 19, complaint: 'Earache & cold checkup (Synthetic)' },
+      ],
+    },
+    {
+      daysAgo: 4,
+      slots: [
+        { hour: 9, min: 20, type: 'booked', waitMin: 7, complaint: 'Annual wellness screening (Synthetic)' },
+        { hour: 10, min: 15, type: 'walk_in', waitMin: 20, complaint: 'Throat infection consult (Synthetic)' },
+        { hour: 11, min: 5, type: 'booked', waitMin: 16, complaint: 'Asthma inhaler review (Synthetic)' },
+        { hour: 11, min: 40, type: 'walk_in', waitMin: 23, complaint: 'Lower back strain evaluation (Synthetic)' },
+        { hour: 16, min: 45, type: 'booked', waitMin: 11, complaint: 'Lab results review (Synthetic)' },
+        { hour: 18, min: 20, type: 'walk_in', waitMin: 17, complaint: 'Pediatric fever check (Synthetic)' },
+      ],
+    },
+    {
+      daysAgo: 3,
+      slots: [
+        { hour: 10, min: 10, type: 'booked', waitMin: 15, complaint: 'Blood pressure titration (Synthetic)' },
+        { hour: 10, min: 35, type: 'walk_in', waitMin: 25, complaint: 'Sinus headache consult (Synthetic)' },
+        { hour: 11, min: 25, type: 'walk_in', waitMin: 18, complaint: 'Skin rash assessment (Synthetic)' },
+        { hour: 15, min: 30, type: 'booked', waitMin: 9, complaint: 'Vitamin D & B12 follow-up (Synthetic)' },
+        { hour: 17, min: 45, type: 'walk_in', waitMin: 20, complaint: 'Evening walk-in fever check (Synthetic)' },
+      ],
+    },
+    {
+      daysAgo: 2,
+      slots: [
+        { hour: 9, min: 10, type: 'booked', waitMin: 8, complaint: 'Fasting glucose follow-up (Synthetic)' },
+        { hour: 10, min: 20, type: 'walk_in', waitMin: 22, complaint: 'Upper respiratory symptoms (Synthetic)' },
+        { hour: 10, min: 50, type: 'booked', waitMin: 26, complaint: 'Cardiac risk assessment (Synthetic)' },
+        { hour: 11, min: 30, type: 'walk_in', waitMin: 20, complaint: 'Joint pain consultation (Synthetic)' },
+        { hour: 17, min: 10, type: 'booked', waitMin: 15, complaint: 'Pediatric nutrition check (Synthetic)' },
+        { hour: 18, min: 35, type: 'walk_in', waitMin: 18, complaint: 'Mild sprain evaluation (Synthetic)' },
+      ],
+    },
+    {
+      daysAgo: 1,
+      slots: [
+        { hour: 9, min: 25, type: 'booked', waitMin: 10, complaint: 'HbA1c quarterly review (Synthetic)' },
+        { hour: 10, min: 15, type: 'walk_in', waitMin: 21, complaint: 'Persistent cough consult (Synthetic)' },
+        { hour: 10, min: 40, type: 'walk_in', waitMin: 27, complaint: 'Fever & dehydration check (Synthetic)' },
+        { hour: 11, min: 15, type: 'booked', waitMin: 19, complaint: 'Thyroid dosage adjustment (Synthetic)' },
+        { hour: 14, min: 20, type: 'booked', waitMin: 9, complaint: 'Routine prescription renewal (Synthetic)' },
+        { hour: 17, min: 25, type: 'walk_in', waitMin: 17, complaint: 'Childhood vaccination visit (Synthetic)' },
+        { hour: 18, min: 15, type: 'booked', waitMin: 14, complaint: 'Evening general OPD consult (Synthetic)' },
+      ],
+    },
+    {
+      daysAgo: 0,
+      slots: [
+        { hour: 9, min: 10, type: 'booked', waitMin: 9, complaint: 'Early morning BP review (Synthetic)' },
+        { hour: 10, min: 5, type: 'walk_in', waitMin: 19, complaint: 'Morning fever walk-in (Synthetic)' },
+        { hour: 10, min: 35, type: 'booked', waitMin: 22, complaint: 'Diabetes follow-up (Synthetic)' },
+        { hour: 11, min: 10, type: 'walk_in', waitMin: 17, complaint: 'Pediatric checkup (Synthetic)' },
+      ],
+    },
+  ];
+
+  const rowsToInsert: Array<typeof appointments.$inferInsert> = [];
+  let histToken = 21;
+  let patIdx = 0;
+  let docIdx = 0;
+
+  for (const day of dailyTemplates) {
+    for (const slot of day.slots) {
+      const scheduledAt = makeLocalTimestamp(day.daysAgo, slot.hour, slot.min);
+      // Avoid inserting future completed appointments for today if local time is earlier
+      if (day.daysAgo === 0 && scheduledAt.getTime() > nowMs - 15 * 60_000) {
+        continue;
+      }
+      const pat = patRows[patIdx % patRows.length];
+      const doc = docRows[docIdx % docRows.length];
+      patIdx += 1;
+      docIdx += 1;
+
+      rowsToInsert.push({
+        tenantId,
+        branchId,
+        patientId: pat.id,
+        doctorId: doc.id,
+        tokenNo: histToken++,
+        appointmentType: slot.type,
+        scheduledAt,
+        status: 'completed',
+        estimatedWaitMin: slot.waitMin,
+        chiefComplaint: slot.complaint,
+      });
+    }
+  }
+
+  if (rowsToInsert.length > 0) {
+    await db.insert(appointments).values(rowsToInsert);
+  }
+}
+
 // GET /api/clinic/queue/stream — Real-time authenticated SSE broadcast stream for receptionists
 clinicQueueRouter.get('/stream', requireAuth, requireTenant(), (req: AuthRequest, res) => {
   const tenantId = req.tenantContext!.tenantId;
@@ -362,6 +530,118 @@ clinicQueueRouter.get('/', requireAuth, requireTenant(), async (req: AuthRequest
   } catch (err) {
     console.error('GET /api/clinic/queue error:', err);
     return res.status(500).json({ error: 'Unable to load clinic queue data.' });
+  }
+});
+
+// GET /api/clinic/queue/analytics — Daily patient flow trends, peak hours & average waiting times
+clinicQueueRouter.get('/analytics', requireAuth, requireTenant(), async (req: AuthRequest, res) => {
+  const tenantId = req.tenantContext!.tenantId;
+  const industry = req.tenantContext!.industry;
+
+  const rawRange = typeof req.query.range === 'string' ? req.query.range.trim().toLowerCase() : '7d';
+  const range: FlowAnalyticsRange =
+    rawRange === 'today' || rawRange === '7d' || rawRange === '14d' ? rawRange : '7d';
+
+  const doctorFilter = typeof req.query.doctorId === 'string' ? req.query.doctorId.trim() : '';
+  const rawTz = typeof req.query.tzOffsetMin === 'string' ? Number(req.query.tzOffsetMin) : -330;
+  const tzOffsetMin = Number.isFinite(rawTz) ? Math.max(-840, Math.min(840, Math.round(rawTz))) : -330;
+
+  try {
+    await ensureClinicDemoQueueEnriched(tenantId, industry);
+    await ensureClinicFlowHistorySeeded(tenantId, industry, tzOffsetMin);
+
+    const [doctorRows, apptRows] = await Promise.all([
+      db
+        .select()
+        .from(doctors)
+        .where(eq(doctors.tenantId, tenantId))
+        .orderBy(asc(doctors.fullName)),
+      db
+        .select({
+          id: appointments.id,
+          branchId: appointments.branchId,
+          patientId: appointments.patientId,
+          doctorId: appointments.doctorId,
+          tokenNo: appointments.tokenNo,
+          appointmentType: appointments.appointmentType,
+          scheduledAt: appointments.scheduledAt,
+          createdAt: appointments.createdAt,
+          status: appointments.status,
+          estimatedWaitMin: appointments.estimatedWaitMin,
+          chiefComplaint: appointments.chiefComplaint,
+          patientName: patients.fullName,
+          patientUhid: patients.uhid,
+          patientPhone: patients.phone,
+          patientGender: patients.gender,
+          patientIsSynthetic: patients.isSynthetic,
+          doctorName: doctors.fullName,
+          doctorSpecialization: doctors.specialization,
+          doctorAvgConsultMin: doctors.avgConsultMin,
+          doctorIsAvailable: doctors.isAvailable,
+          branchName: branches.name,
+        })
+        .from(appointments)
+        .innerJoin(patients, eq(appointments.patientId, patients.id))
+        .innerJoin(doctors, eq(appointments.doctorId, doctors.id))
+        .innerJoin(branches, eq(appointments.branchId, branches.id))
+        .where(eq(appointments.tenantId, tenantId))
+        .orderBy(asc(appointments.scheduledAt)),
+    ]);
+
+    const normalizedDoctors: RawDoctor[] = doctorRows.map((d) => ({
+      id: d.id,
+      branchId: d.branchId,
+      fullName: d.fullName,
+      specialization: d.specialization,
+      registrationNo: d.registrationNo,
+      consultationFee: Number(d.consultationFee ?? 500),
+      avgConsultMin: d.avgConsultMin,
+      isAvailable: d.isAvailable,
+    }));
+
+    const normalizedAppts: RawQueueAppointment[] = apptRows.map((a) => ({
+      id: a.id,
+      branchId: a.branchId,
+      branchName: a.branchName,
+      patientId: a.patientId,
+      patientName: a.patientName,
+      patientUhid: a.patientUhid,
+      patientPhone: a.patientPhone,
+      patientGender: a.patientGender,
+      patientIsSynthetic: a.patientIsSynthetic,
+      doctorId: a.doctorId,
+      doctorName: a.doctorName,
+      doctorSpecialization: a.doctorSpecialization,
+      doctorAvgConsultMin: a.doctorAvgConsultMin,
+      doctorIsAvailable: a.doctorIsAvailable,
+      tokenNo: a.tokenNo,
+      appointmentType: a.appointmentType === 'booked' ? 'booked' : 'walk_in',
+      scheduledAt: new Date(a.scheduledAt).toISOString(),
+      createdAt: new Date(a.createdAt).toISOString(),
+      status: a.status as AppointmentStatus,
+      storedEstimatedWaitMin: a.estimatedWaitMin,
+      chiefComplaint: a.chiefComplaint,
+    }));
+
+    const analytics = computeDailyPatientFlowAnalytics(normalizedDoctors, normalizedAppts, {
+      range,
+      doctorId: doctorFilter || undefined,
+      tzOffsetMin,
+    });
+
+    return res.json({
+      serverTime: new Date().toISOString(),
+      tenantIndustry: industry,
+      doctors: normalizedDoctors.map((d) => ({
+        id: d.id,
+        fullName: d.fullName,
+        specialization: d.specialization,
+      })),
+      analytics,
+    });
+  } catch (err) {
+    console.error('GET /api/clinic/queue/analytics error:', err);
+    return res.status(500).json({ error: 'Unable to load daily patient flow analytics.' });
   }
 });
 
@@ -699,7 +979,7 @@ clinicQueueRouter.patch(
         if (parsed.data.status === 'in_consultation' && parsed.data.autoCompleteCurrent) {
           await tx
             .update(appointments)
-            .set({ status: 'completed', estimatedWaitMin: 0 })
+            .set({ status: 'completed' })
             .where(
               and(
                 eq(appointments.tenantId, tenantId),
@@ -709,16 +989,23 @@ clinicQueueRouter.patch(
             );
         }
 
+        // Preserve observed wait minutes when moving into consultation so flow analytics stay accurate
+        let nextWaitMin = existing.estimatedWaitMin;
+        if (parsed.data.status === 'in_consultation' && existing.status !== 'in_consultation') {
+          const observedElapsed = computeElapsedMinutes(
+            new Date(existing.createdAt || existing.scheduledAt).toISOString(),
+            Date.now()
+          );
+          nextWaitMin = Math.max(1, Math.min(180, observedElapsed || existing.estimatedWaitMin || 8));
+        } else if (parsed.data.status === 'cancelled') {
+          nextWaitMin = 0;
+        }
+
         const [nextAppt] = await tx
           .update(appointments)
           .set({
             status: parsed.data.status,
-            estimatedWaitMin:
-              parsed.data.status === 'in_consultation' ||
-              parsed.data.status === 'completed' ||
-              parsed.data.status === 'cancelled'
-                ? 0
-                : existing.estimatedWaitMin,
+            estimatedWaitMin: nextWaitMin,
           })
           .where(and(eq(appointments.id, appointmentId), eq(appointments.tenantId, tenantId)))
           .returning();
@@ -790,10 +1077,10 @@ clinicQueueRouter.post(
           return { called: null };
         }
 
-        // Complete any current in_consultation appointment for this doctor
+        // Complete any current in_consultation appointment for this doctor (preserving recorded wait min)
         await tx
           .update(appointments)
-          .set({ status: 'completed', estimatedWaitMin: 0 })
+          .set({ status: 'completed' })
           .where(
             and(
               eq(appointments.tenantId, tenantId),
@@ -802,9 +1089,18 @@ clinicQueueRouter.post(
             )
           );
 
+        const observedElapsed = computeElapsedMinutes(
+          new Date(nextCheckedIn.createdAt || nextCheckedIn.scheduledAt).toISOString(),
+          Date.now()
+        );
+        const recordedWaitMin = Math.max(
+          1,
+          Math.min(180, observedElapsed || nextCheckedIn.estimatedWaitMin || 8)
+        );
+
         const [called] = await tx
           .update(appointments)
-          .set({ status: 'in_consultation', estimatedWaitMin: 0 })
+          .set({ status: 'in_consultation', estimatedWaitMin: recordedWaitMin })
           .where(and(eq(appointments.id, nextCheckedIn.id), eq(appointments.tenantId, tenantId)))
           .returning();
 

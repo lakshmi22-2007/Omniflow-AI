@@ -767,6 +767,41 @@ export const prescriptions = pgTable(
   (table) => [index('idx_prescriptions_tenant_patient').on(table.tenantId, table.patientId)]
 );
 
+export const diagnosticTests = pgTable(
+  'diagnostic_tests',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    testCode: text('test_code').notNull(),
+    testName: text('test_name').notNull(),
+    category: text('category').notNull().default('biochemistry'), // 'hematology' | 'biochemistry' | 'endocrinology' | 'microbiology' | 'immunology' | 'radiology'
+    sampleType: text('sample_type').notNull().default('serum'), // 'whole_blood' | 'serum' | 'plasma' | 'urine' | 'swab' | 'imaging'
+    turnaroundHours: integer('turnaround_hours').notNull().default(6),
+    priceInr: numeric('price_inr', { precision: 10, scale: 2 }).notNull().default('450.00'),
+    fastingRequired: boolean('fasting_required').notNull().default(false),
+    parametersJson: jsonb('parameters_json')
+      .$type<
+        Array<{
+          key: string;
+          label: string;
+          unit: string;
+          minNormal: number | null;
+          maxNormal: number | null;
+          referenceRangeText: string;
+        }>
+      >()
+      .default([]),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_diagnostic_tests_tenant').on(table.tenantId),
+    uniqueIndex('uq_diagnostic_tests_tenant_code').on(table.tenantId, table.testCode),
+  ]
+);
+
 export const labTestOrders = pgTable(
   'lab_test_orders',
   {
@@ -784,15 +819,72 @@ export const labTestOrders = pgTable(
     doctorId: uuid('doctor_id')
       .notNull()
       .references(() => doctors.id, { onDelete: 'cascade' }),
+    diagnosticTestId: uuid('diagnostic_test_id').references(() => diagnosticTests.id, {
+      onDelete: 'set null',
+    }),
+    orderNo: text('order_no'),
     testCode: text('test_code').notNull(),
     testName: text('test_name').notNull(),
+    priority: text('priority').notNull().default('routine'), // 'routine' | 'urgent' | 'stat'
+    sampleType: text('sample_type').notNull().default('serum'),
+    clinicalNotes: text('clinical_notes'),
+    sampleCollectedAt: timestamp('sample_collected_at', { withTimezone: true }),
     status: text('status').notNull().default('ordered'), // 'ordered' | 'sample_collected' | 'processing' | 'reported'
     resultSummary: text('result_summary'),
+    doctorSignOffStatus: text('doctor_sign_off_status').notNull().default('pending'), // 'pending' | 'approved' | 'revision_requested'
+    doctorSignOffNotes: text('doctor_sign_off_notes'),
+    signedOffByDoctorId: uuid('signed_off_by_doctor_id').references(() => doctors.id, {
+      onDelete: 'set null',
+    }),
+    signedOffAt: timestamp('signed_off_at', { withTimezone: true }),
     verifiedByUserId: uuid('verified_by_user_id').references(() => users.id, { onDelete: 'set null' }),
     verifiedAt: timestamp('verified_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('idx_lab_orders_tenant_status').on(table.tenantId, table.status)]
+  (table) => [
+    index('idx_lab_orders_tenant_status').on(table.tenantId, table.status),
+    index('idx_lab_orders_tenant_signoff').on(table.tenantId, table.doctorSignOffStatus),
+  ]
+);
+
+export const labResultUploads = pgTable(
+  'lab_result_uploads',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    labOrderId: uuid('lab_order_id')
+      .notNull()
+      .references(() => labTestOrders.id, { onDelete: 'cascade' }),
+    versionNo: integer('version_no').notNull().default(1),
+    valuesJson: jsonb('values_json')
+      .$type<
+        Array<{
+          key: string;
+          label: string;
+          value: string;
+          numericValue: number | null;
+          unit: string;
+          referenceRangeText: string;
+          flag: 'normal' | 'low' | 'high' | 'critical';
+        }>
+      >()
+      .default([]),
+    abnormalCount: integer('abnormal_count').notNull().default(0),
+    criticalCount: integer('critical_count').notNull().default(0),
+    technicianSummary: text('technician_summary'),
+    fileName: text('file_name'),
+    fileMimeType: text('file_mime_type'),
+    fileSizeBytes: integer('file_size_bytes'),
+    fileContentBase64: text('file_content_base64'),
+    uploadedByUserId: uuid('uploaded_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    uploadedByName: text('uploaded_by_name'),
+    uploadedAt: timestamp('uploaded_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_lab_result_uploads_order').on(table.labOrderId, table.versionNo)]
 );
 
 // ============================================================================

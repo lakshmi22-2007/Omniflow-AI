@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
+  BarChart3,
   Building2,
   CheckCircle2,
   Clock,
@@ -21,6 +22,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { apiRequest } from '../../lib/api';
 import { auth } from '../../lib/firebase';
+import { ClinicFlowAnalyticsDashboard } from './ClinicFlowAnalyticsDashboard';
 
 type AppointmentStatus =
   | 'scheduled'
@@ -150,6 +152,7 @@ export const ClinicQueueModule: React.FC = () => {
   const { t } = useTheme();
   const queryClient = useQueryClient();
 
+  const [activeView, setActiveView] = useState<'live' | 'analytics'>('live');
   const [doctorFilter, setDoctorFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<
     'active' | 'checked_in' | 'in_consultation' | 'scheduled' | 'completed' | 'all'
@@ -240,6 +243,7 @@ export const ClinicQueueModule: React.FC = () => {
             if (block.includes('event: queue_updated')) {
               setLastSyncedAt(new Date().toISOString());
               queryClient.invalidateQueries({ queryKey: ['clinic-queue', activeTenantId] });
+              queryClient.invalidateQueries({ queryKey: ['clinic-queue-analytics', activeTenantId] });
             }
           }
         }
@@ -277,6 +281,7 @@ export const ClinicQueueModule: React.FC = () => {
 
   const invalidateQueue = () => {
     queryClient.invalidateQueries({ queryKey: ['clinic-queue', activeTenantId] });
+    queryClient.invalidateQueries({ queryKey: ['clinic-queue-analytics', activeTenantId] });
   };
 
   const issueTokenMutation = useMutation({
@@ -496,8 +501,48 @@ export const ClinicQueueModule: React.FC = () => {
         </div>
       ) : (
         <>
-          {/* Focal Anchor: Next-in-Line Receptionist Indicator + Doctor OPD Rooms */}
-          <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          {/* Module View Switcher: Live Reception Queue vs Daily Patient Flow Trends */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
+            <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setActiveView('live')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeView === 'live'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Clock className="h-3.5 w-3.5" />
+                <span>Live Queue Board</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('analytics')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeView === 'analytics'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                <span>Patient Flow Trends</span>
+              </button>
+            </div>
+
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              {activeView === 'live'
+                ? 'Active token dispatch, OPD consultation rooms & lobby wait estimates'
+                : 'Peak arrival hours, daily patient flow volume & average wait-time trends'}
+            </div>
+          </div>
+
+          {activeView === 'analytics' ? (
+            <ClinicFlowAnalyticsDashboard onIssueToken={() => openIssueModal()} />
+          ) : (
+            <>
+              {/* Focal Anchor: Next-in-Line Receptionist Indicator + Doctor OPD Rooms */}
+              <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
             {/* Left 5 cols: Next-in-Line Spotlight */}
             <div className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col justify-between gap-5">
               <div className="space-y-4">
@@ -1026,9 +1071,11 @@ export const ClinicQueueModule: React.FC = () => {
             )}
           </div>
 
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Operational scheduling board only. Queue sequencing and wait-time projections do not constitute clinical triage; urgent or emergency cases must always be escalated directly to attending clinical staff.
-          </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Operational scheduling board only. Queue sequencing and wait-time projections do not constitute clinical triage; urgent or emergency cases must always be escalated directly to attending clinical staff.
+              </p>
+            </>
+          )}
         </>
       )}
 

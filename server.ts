@@ -13,6 +13,7 @@ import { expiryRouter } from './src/server/routes/expiry.ts';
 import { reportsRouter } from './src/server/routes/reports.ts';
 import { experimentsRouter } from './src/server/routes/experiments.ts';
 import { clinicQueueRouter } from './src/server/routes/clinicQueue.ts';
+import { labOrdersRouter } from './src/server/routes/labOrders.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -75,6 +76,7 @@ async function startServer() {
   app.use('/api/grocery/reports', reportsRouter);
   app.use('/api/grocery/experiments', experimentsRouter);
   app.use('/api/clinic/queue', clinicQueueRouter);
+  app.use('/api/clinic/lab-orders', labOrdersRouter);
   app.use('/api/ai', aiRouter);
 
   // Return JSON 404 for unknown API paths
